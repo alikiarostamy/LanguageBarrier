@@ -25,7 +25,7 @@ jobs:
       - name: Build LanguageBarrier
         shell: cmd
         run: |
-          msbuild LanguageBarrier\LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 /p:VcpkgUserTriplet=x86-windows-static-md
+          msbuild LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 /p:VcpkgUserTriplet=x86-windows-static-md
 
       - name: Upload DLL artifacts
         uses: actions/upload-artifact@v4
