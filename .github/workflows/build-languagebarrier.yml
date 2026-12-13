@@ -27,6 +27,32 @@ jobs:
         run: |
           msbuild LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 /p:VcpkgUserTriplet=x86-windows-static-md
 
+      - name: Verify runtime dependencies
+        shell: pwsh
+        run: |
+          $output = "LanguageBarrier/LanguageBarrier/dinput8-Release"
+
+          Write-Host "Checking build output..."
+
+          $dll = Get-ChildItem -Path . -Filter "dinput8.dll" -Recurse -File
+          if (-not $dll) {
+            Write-Error "dinput8.dll was not produced."
+            exit 1
+          }
+
+          foreach ($file in @("dinput8.pdb", "VSFilter.dll")) {
+            $path = Join-Path $output $file
+            if (-not (Test-Path $path)) {
+              Write-Host "MISSING: $path"
+            } else {
+              Write-Host "FOUND: $path"
+            }
+          }
+
+          Write-Host "Searching repository for VSFilter.dll..."
+          Get-ChildItem -Path . -Filter "VSFilter.dll" -Recurse -File |
+            Select-Object -ExpandProperty FullName
+
       - name: Upload DLL artifacts
         uses: actions/upload-artifact@v4
         with:
