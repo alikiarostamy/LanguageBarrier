@@ -846,6 +846,7 @@ void gameTextInit() {
       chapterNameTable[i] = chapterNamesReplacement[i].c_str();
     }
   }
+  }
 
   if (currentGame != RNE && currentGame != RND) {
     if (IMPROVE_DIALOGUE_OUTLINES) {
