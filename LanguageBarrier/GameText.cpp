@@ -4,6 +4,9 @@
 #include <sstream>
 #include <vector>
 #include <intrin.h>
+#include <iomanip>
+#include <mutex>
+#include <unordered_set>
 #include "Config.h"
 #include "Game.h"
 #include "LanguageBarrier.h"
@@ -1126,16 +1129,17 @@ void gameTextInit() {
         (LPVOID)sgmdeDrawDialogue2Hook, (LPVOID*)&gameExeDrawDialogue2Real);
   } else {
     gameExeDialoguePages_DialoguePage_t =
-        (DialoguePage_t*)sigScan("game", "useOfDialoguePages");
-    if (IMPROVE_DIALOGUE_OUTLINES) {
-      scanCreateEnableHook(
-          "game", "drawDialogue", (uintptr_t*)&gameExeDrawDialogue,
-          (LPVOID)drawDialogueHook, (LPVOID*)&gameExeDrawDialogueReal);
-      scanCreateEnableHook(
-          "game", "drawDialogue2", (uintptr_t*)&gameExeDrawDialogue2,
-          (LPVOID)drawDialogue2Hook, (LPVOID*)&gameExeDrawDialogue2Real);
-    }
-  }
+    (DialoguePage_t*)sigScan("game", "useOfDialoguePages");
+if (IMPROVE_DIALOGUE_OUTLINES || currentGame == SG) {
+  scanCreateEnableHook(
+      "game", "drawDialogue", (uintptr_t*)&gameExeDrawDialogue,
+      (LPVOID)drawDialogueHook, (LPVOID*)&gameExeDrawDialogueReal);
+}
+if (IMPROVE_DIALOGUE_OUTLINES) {
+  scanCreateEnableHook(
+      "game", "drawDialogue2", (uintptr_t*)&gameExeDrawDialogue2,
+      (LPVOID)drawDialogue2Hook, (LPVOID*)&gameExeDrawDialogue2Real);
+}
   if (currentGame != RNE && currentGame != RND) {
     scanCreateEnableHook("game", "dialogueLayoutRelated",
                          (uintptr_t*)&gameExeDialogueLayoutRelated,
@@ -1610,7 +1614,110 @@ int __cdecl dialogueLayoutRelatedHook(int unk0, int* unk1, int* unk2, int unk3,
     }                                                                          \
   }
 
-DEF_DRAW_DIALOGUE_HOOK(drawDialogueHook, DialoguePage_t);
+namespace {
+struct Experiment1DrawTraceKey {
+  uintptr_t retAddr;
+  int fontNumber;
+  int pageNumber;
+  int xOffset;
+  int yOffset;
+  uint8_t opacityBucket;
+
+  bool operator==(const Experiment1DrawTraceKey& other) const {
+    return retAddr == other.retAddr && fontNumber == other.fontNumber &&
+           pageNumber == other.pageNumber && xOffset == other.xOffset &&
+           yOffset == other.yOffset && opacityBucket == other.opacityBucket;
+  }
+};
+
+struct Experiment1DrawTraceKeyHash {
+  size_t operator()(const Experiment1DrawTraceKey& k) const {
+    size_t h = std::hash<uintptr_t>{}(k.retAddr);
+    auto mix = [&h](size_t v) {
+      h ^= v + 0x9e3779b9u + (h << 6) + (h >> 2);
+    };
+    mix(std::hash<int>{}(k.fontNumber));
+    mix(std::hash<int>{}(k.pageNumber));
+    mix(std::hash<int>{}(k.xOffset));
+    mix(std::hash<int>{}(k.yOffset));
+    mix(std::hash<uint8_t>{}(k.opacityBucket));
+    return h;
+  }
+};
+
+void logExperiment1DrawDialogueTrace(uintptr_t retAddr, int fontNumber,
+                                     int pageNumber, uint32_t opacity,
+                                     int xOffset, int yOffset) {
+  static constexpr size_t kMaxDistinctTraces = 100;
+  static constexpr size_t kMaxRawTraces = 24;
+  static std::mutex traceMutex;
+  static std::unordered_set<Experiment1DrawTraceKey, Experiment1DrawTraceKeyHash>
+      seenKeys;
+  static uint64_t totalCalls = 0;
+  static size_t rawLogged = 0;
+  static bool distinctLimitLogged = false;
+
+  const uint8_t opacityBucket = (opacity == 0) ? 0 : (opacity < 255 ? 1 : 2);
+  const Experiment1DrawTraceKey key{
+      retAddr, fontNumber, pageNumber, xOffset, yOffset, opacityBucket};
+
+  std::lock_guard<std::mutex> lock(traceMutex);
+  ++totalCalls;
+  const uint64_t callIndex = totalCalls;
+
+  const bool logRaw = (rawLogged < kMaxRawTraces);
+  bool logDistinct = false;
+  size_t distinctIndex = seenKeys.size();
+  if (seenKeys.size() < kMaxDistinctTraces) {
+    auto inserted = seenKeys.insert(key);
+    if (inserted.second) {
+      logDistinct = true;
+      distinctIndex = seenKeys.size();
+    }
+  }
+
+  if (logRaw || logDistinct) {
+    if (logRaw) {
+      ++rawLogged;
+    }
+    const uintptr_t exeBase =
+        reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    std::ostringstream ss;
+    ss << "[EXPERIMENT1_DRAWTRACE] "
+       << (logRaw && logDistinct ? "RAW+SIG" : (logRaw ? "RAW" : "SIG"))
+       << " call=" << callIndex << " sigIdx=" << distinctIndex
+       << " tid=" << GetCurrentThreadId() << " exeBase=0x" << std::hex
+       << std::uppercase << exeBase << " ret=0x" << retAddr << std::dec
+       << " font=" << fontNumber << " page=" << pageNumber
+       << " opacity=" << opacity << " xOff=" << xOffset
+       << " yOff=" << yOffset
+       << " outlines=" << (IMPROVE_DIALOGUE_OUTLINES ? 1 : 0);
+    LanguageBarrierLog(ss.str());
+  } else if (!distinctLimitLogged && seenKeys.size() >= kMaxDistinctTraces) {
+    distinctLimitLogged = true;
+    std::ostringstream ss;
+    ss << "[EXPERIMENT1_DRAWTRACE] Distinct signature cap reached ("
+       << kMaxDistinctTraces
+       << "); further distinct traces suppressed (call=" << callIndex << ").";
+    LanguageBarrierLog(ss.str());
+  }
+}
+}  // namespace
+
+DEF_DRAW_DIALOGUE_HOOK(drawDialogueImprovedImpl, DialoguePage_t);
+void __cdecl drawDialogueHook(int fontNumber, int pageNumber, uint32_t opacity,
+                              int xOffset, int yOffset) {
+  const uintptr_t retAddr = reinterpret_cast<uintptr_t>(_ReturnAddress());
+  if (currentGame == SG) {
+    logExperiment1DrawDialogueTrace(retAddr, fontNumber, pageNumber, opacity,
+                                    xOffset, yOffset);
+  }
+  if (IMPROVE_DIALOGUE_OUTLINES) {
+    drawDialogueImprovedImpl(fontNumber, pageNumber, opacity, xOffset, yOffset);
+  } else {
+    gameExeDrawDialogueReal(fontNumber, pageNumber, opacity, xOffset, yOffset);
+  }
+}
 DEF_DRAW_DIALOGUE_HOOK(ccDrawDialogueHook, CCDialoguePage_t);
 DEF_RNDRAW_DIALOGUE_HOOK(rnDrawDialogueHook, RNEDialoguePage_t);
 DEF_RNDRAW_DIALOGUE_HOOK(rnDDrawDialogueHook, RNDDialoguePage_t);
