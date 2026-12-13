@@ -32,6 +32,6 @@ jobs:
         with:
           name: languagebarrier-dinput8-Release
           path: |
-            LanguageBarrier/LanguageBarrier/dinput8-Release/dinput8.dll
+            **/dinput8.dll
             LanguageBarrier/LanguageBarrier/dinput8-Release/dinput8.pdb
             LanguageBarrier/LanguageBarrier/dinput8-Release/VSFilter.dll
