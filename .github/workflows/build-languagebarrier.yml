@@ -1,0 +1,37 @@
+
+name: Build LanguageBarrier (SGHD)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-dinput8:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Integrate vcpkg
+        shell: cmd
+        run: |
+          "%VCPKG_INSTALLATION_ROOT%\vcpkg.exe" integrate install
+
+      - name: Build LanguageBarrier
+        shell: cmd
+        run: |
+          msbuild LanguageBarrier\LanguageBarrier\LanguageBarrier.vcxproj /p:Configuration=dinput8-Release /p:Platform=Win32 /p:VcpkgUserTriplet=x86-windows-static-md
+
+      - name: Upload DLL artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: languagebarrier-dinput8-Release
+          path: |
+            LanguageBarrier/LanguageBarrier/dinput8-Release/dinput8.dll
+            LanguageBarrier/LanguageBarrier/dinput8-Release/dinput8.pdb
+            LanguageBarrier/LanguageBarrier/dinput8-Release/VSFilter.dll
