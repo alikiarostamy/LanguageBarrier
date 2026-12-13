@@ -846,7 +846,6 @@ void gameTextInit() {
       chapterNameTable[i] = chapterNamesReplacement[i].c_str();
     }
   }
-  }
 
   if (currentGame != RNE && currentGame != RND) {
     if (IMPROVE_DIALOGUE_OUTLINES) {
@@ -1135,79 +1134,83 @@ if (IMPROVE_DIALOGUE_OUTLINES || currentGame == SG) {
   scanCreateEnableHook(
       "game", "drawDialogue", (uintptr_t*)&gameExeDrawDialogue,
       (LPVOID)drawDialogueHook, (LPVOID*)&gameExeDrawDialogueReal);
+
 }
 if (IMPROVE_DIALOGUE_OUTLINES) {
   scanCreateEnableHook(
       "game", "drawDialogue2", (uintptr_t*)&gameExeDrawDialogue2,
       (LPVOID)drawDialogue2Hook, (LPVOID*)&gameExeDrawDialogue2Real);
 }
-  if (currentGame != RNE && currentGame != RND) {
-    scanCreateEnableHook("game", "dialogueLayoutRelated",
-                         (uintptr_t*)&gameExeDialogueLayoutRelated,
-                         (LPVOID)dialogueLayoutRelatedHook,
-                         (LPVOID*)&gameExeDialogueLayoutRelatedReal);
+}
+
+if (currentGame != RNE && currentGame != RND) {
+  scanCreateEnableHook("game", "dialogueLayoutRelated",
+                       (uintptr_t*)&gameExeDialogueLayoutRelated,
+                       (LPVOID)dialogueLayoutRelatedHook,
+                       (LPVOID*)&gameExeDialogueLayoutRelatedReal);
+}
+if (HAS_DRAW_PHONE_TEXT) {
+  scanCreateEnableHook(
+      "game", "drawPhoneText", (uintptr_t*)&gameExeDrawPhoneText,
+      (LPVOID)drawPhoneTextHook, (LPVOID*)&gameExeDrawPhoneTextReal);
+}
+// compatibility with old configs
+if (NEEDS_CLEARLIST_TEXT_POSITION_ADJUST) {
+  static const char clearlistConfigText[] =
+      "["
+      "{\"sigName\":\"clearlistDrawRet1\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet2\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet3\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet4\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet5\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet6\",\"dx\":-264,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet7\",\"dx\":-192,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet8\",\"dx\":-192,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet9\",\"dx\":-192,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet10\",\"dx\":-150,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet11\",\"dx\":-150,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet12\",\"dx\":-150,\"dy\":32},"
+      "{\"sigName\":\"clearlistDrawRet13\",\"dx\":-150,\"dy\":32}"
+      "]";
+  const json clearlistConfig = json::parse(clearlistConfigText);
+  json& arr = config["patch"]["singleTextLineFixes"];
+  if (!arr.is_array()) arr = json::array();
+  arr.insert(arr.end(), clearlistConfig.begin(), clearlistConfig.end());
+}
+const auto& singleTextLineFixes = config["patch"].find("singleTextLineFixes");
+if (singleTextLineFixes != config["patch"].end() &&
+    singleTextLineFixes->is_array()) {
+  scanCreateEnableHook("game", "drawSingleTextLine",
+                       (uintptr_t*)&gameExeDrawSingleTextLine,
+                       (LPVOID)drawSingleTextLineHook,
+                       (LPVOID*)&gameExeDrawSingleTextLineReal);
+  for (const json& item : *singleTextLineFixes) {
+    if (!item.is_object()) continue;
+    auto sigNameIter = item.find("sigName");
+    if (sigNameIter == item.end()) continue;
+    if (!sigNameIter->is_string()) continue;
+    const std::string& sigName = sigNameIter->get<std::string>();
+    uintptr_t targetPtr = sigScan("game", sigName.c_str());
+    if (!targetPtr) continue;
+    SingleLineOffset_t& fix = retAddrToSingleLineFixes[targetPtr];
+    auto iter = item.find("dx");
+    if (iter != item.end() && iter->is_number_integer())
+      fix.dx = iter->get<int>();
+    else
+      fix.dx = 0;
+    iter = item.find("dy");
+    if (iter != item.end() && iter->is_number_integer())
+      fix.dy = iter->get<int>();
+    else
+      fix.dy = 0;
+    iter = item.find("fontSize");
+    if (iter != item.end() && iter->is_number_integer())
+      fix.fontSize = iter->get<int>();
+    else
+      fix.fontSize = 0;
   }
-  if (HAS_DRAW_PHONE_TEXT) {
-    scanCreateEnableHook(
-        "game", "drawPhoneText", (uintptr_t*)&gameExeDrawPhoneText,
-        (LPVOID)drawPhoneTextHook, (LPVOID*)&gameExeDrawPhoneTextReal);
-  }
-  // compatibility with old configs
-  if (NEEDS_CLEARLIST_TEXT_POSITION_ADJUST) {
-    static const char clearlistConfigText[] =
-        "["
-        "{\"sigName\":\"clearlistDrawRet1\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet2\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet3\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet4\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet5\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet6\",\"dx\":-264,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet7\",\"dx\":-192,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet8\",\"dx\":-192,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet9\",\"dx\":-192,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet10\",\"dx\":-150,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet11\",\"dx\":-150,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet12\",\"dx\":-150,\"dy\":32},"
-        "{\"sigName\":\"clearlistDrawRet13\",\"dx\":-150,\"dy\":32}"
-        "]";
-    const json clearlistConfig = json::parse(clearlistConfigText);
-    json& arr = config["patch"]["singleTextLineFixes"];
-    if (!arr.is_array()) arr = json::array();
-    arr.insert(arr.end(), clearlistConfig.begin(), clearlistConfig.end());
-  }
-  const auto& singleTextLineFixes = config["patch"].find("singleTextLineFixes");
-  if (singleTextLineFixes != config["patch"].end() &&
-      singleTextLineFixes->is_array()) {
-    scanCreateEnableHook("game", "drawSingleTextLine",
-                         (uintptr_t*)&gameExeDrawSingleTextLine,
-                         (LPVOID)drawSingleTextLineHook,
-                         (LPVOID*)&gameExeDrawSingleTextLineReal);
-    for (const json& item : *singleTextLineFixes) {
-      if (!item.is_object()) continue;
-      auto sigNameIter = item.find("sigName");
-      if (sigNameIter == item.end()) continue;
-      if (!sigNameIter->is_string()) continue;
-      const std::string& sigName = sigNameIter->get<std::string>();
-      uintptr_t targetPtr = sigScan("game", sigName.c_str());
-      if (!targetPtr) continue;
-      SingleLineOffset_t& fix = retAddrToSingleLineFixes[targetPtr];
-      auto iter = item.find("dx");
-      if (iter != item.end() && iter->is_number_integer())
-        fix.dx = iter->get<int>();
-      else
-        fix.dx = 0;
-      iter = item.find("dy");
-      if (iter != item.end() && iter->is_number_integer())
-        fix.dy = iter->get<int>();
-      else
-        fix.dy = 0;
-      iter = item.find("fontSize");
-      if (iter != item.end() && iter->is_number_integer())
-        fix.fontSize = iter->get<int>();
-      else
-        fix.fontSize = 0;
-    }
-  }
+}
+
   const auto& spriteFixes = config["patch"].find("spriteFixes");
   if (spriteFixes != config["patch"].end() && spriteFixes->is_array()) {
     for (const json& item : *spriteFixes) {
