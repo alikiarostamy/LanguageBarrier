@@ -30,34 +30,23 @@ jobs:
       - name: Verify runtime dependencies
         shell: pwsh
         run: |
-          $output = "LanguageBarrier/LanguageBarrier/dinput8-Release"
+          $output = "LanguageBarrier/dinput8-Release"
 
-          Write-Host "Checking build output..."
-
-          $dll = Get-ChildItem -Path . -Filter "dinput8.dll" -Recurse -File
-          if (-not $dll) {
-            Write-Error "dinput8.dll was not produced."
-            exit 1
-          }
-
-          foreach ($file in @("dinput8.pdb", "VSFilter.dll")) {
+          foreach ($file in @("dinput8.dll", "VSFilter.dll")) {
             $path = Join-Path $output $file
-            if (-not (Test-Path $path)) {
-              Write-Host "MISSING: $path"
-            } else {
-              Write-Host "FOUND: $path"
-            }
-          }
 
-          Write-Host "Searching repository for VSFilter.dll..."
-          Get-ChildItem -Path . -Filter "VSFilter.dll" -Recurse -File |
-            Select-Object -ExpandProperty FullName
+            if (-not (Test-Path $path)) {
+              Write-Error "Required file missing: $path"
+              exit 1
+            }
+
+            Write-Host "FOUND: $path"
+          }
 
       - name: Upload DLL artifacts
         uses: actions/upload-artifact@v4
         with:
           name: languagebarrier-dinput8-Release
           path: |
-            **/dinput8.dll
-            LanguageBarrier/LanguageBarrier/dinput8-Release/dinput8.pdb
-            LanguageBarrier/LanguageBarrier/dinput8-Release/VSFilter.dll
+            LanguageBarrier/dinput8-Release/dinput8.dll
+            LanguageBarrier/dinput8-Release/VSFilter.dll
